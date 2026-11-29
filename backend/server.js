@@ -11,12 +11,11 @@ const app = express();
 // eslint-disable-next-line no-undef
 const PORT = process.env.PORT || 5000;
 
-const allowedOrigins = (
-  // eslint-disable-next-line no-undef
-  process.env.FRONTEND_URL || "http://localhost:5173"
-)
-  .split(",")
-  .map((origin) => origin.trim());
+
+const allowedOrigins = [
+  "http://localhost:5173",
+  "https://sos-emergency-platform.vercel.app",
+];
 
 app.use(
   cors({
@@ -25,6 +24,7 @@ app.use(
     allowedHeaders: ["Content-Type", "Authorization"],
   })
 );
+
 
 app.use(express.json({ limit: "10kb" }));
 
