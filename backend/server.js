@@ -1,4 +1,3 @@
-
 /* eslint-disable no-undef */
 
 import express from "express";
@@ -8,18 +7,38 @@ import dotenv from "dotenv";
 dotenv.config();
 
 const app = express();
-const PORT = 5000;
 
-app.use(
-  cors({
-    origin: "http://localhost:5173",
-    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"],
-  })
-);
+// eslint-disable-next-line no-undef
+const PORT = process.env.PORT || 5000;
 
-app.use(express.json());
+const allowedOrigins = (
+  // eslint-disable-next-line no-undef
+  process.env.FRONTEND_URL || "http://localhost:5173"
+)
+  .split(",")
+  .map(origin => origin.trim());
 
+app.use(cors({
+  origin: allowedOrigins,
+  methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+  allowedHeaders: [
+    "Content-Type",
+    "Authorization",
+    "Idempotency-Key"
+  ]
+}));
+
+app.use(express.json({ limit: "10kb" }));
+
+// Health check
+app.get("/api/health", (req, res) => {
+  res.status(200).json({
+    success: true,
+    status: "healthy"
+  });
+});
+
+// Existing OpenSMS API
 app.post("/api/send-sms", async (req, res) => {
   try {
     const { to, message } = req.body ?? {};
@@ -27,20 +46,24 @@ app.post("/api/send-sms", async (req, res) => {
     if (!to || !message) {
       return res.status(400).json({
         success: false,
-        message: "Phone number and message are required.",
+        message: "Phone number and message are required."
       });
     }
 
-    // Validate international phone number format
     if (!/^\+[1-9]\d{7,14}$/.test(to)) {
       return res.status(400).json({
         success: false,
-        message: "Phone number must use E.164 format, e.g. +919876543210.",
+        message: "Invalid international phone number."
       });
     }
 
     if (!process.env.OPENSMS_API_KEY) {
-      throw new Error("OpenSMS API key is missing from .env");
+      console.error("OpenSMS credentials missing");
+
+      return res.status(503).json({
+        success: false,
+        message: "SMS service is not configured."
+      });
     }
 
     const response = await fetch(
@@ -49,42 +72,41 @@ app.post("/api/send-sms", async (req, res) => {
         method: "POST",
         headers: {
           Authorization: `Bearer ${process.env.OPENSMS_API_KEY}`,
-          "Content-Type": "application/json",
+          "Content-Type": "application/json"
         },
         body: JSON.stringify({ to, message }),
+        signal: AbortSignal.timeout(15000)
       }
     );
 
     const data = await response.json();
 
-    console.log("OpenSMS Response:", data);
-
     if (!response.ok) {
-      return res.status(response.status).json({
+      console.error("OpenSMS request failed:", response.status);
+
+      return res.status(502).json({
         success: false,
-        message: data.error?.message || "OpenSMS request failed.",
-        error: data.error || data,
+        message: "SMS provider rejected the request."
       });
     }
 
     return res.status(200).json({
       success: true,
-      message: "SMS request accepted by OpenSMS.",
+      message: "SMS request accepted.",
       id: data.id,
-      status: data.status,
+      status: data.status
     });
 
   } catch (error) {
-    console.error("OpenSMS Error:", error.message);
+    console.error("SMS error:", error.message);
 
-    return res.status(500).json({
+    return res.status(502).json({
       success: false,
-      message: "Failed to send SMS.",
-      error: error.message,
+      message: "Unable to process SMS request."
     });
   }
 });
 
-app.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`Backend running on port ${PORT}`);
 });
