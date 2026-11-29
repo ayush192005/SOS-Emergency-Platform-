@@ -9,6 +9,9 @@ import {
 
 const HOLD_DURATION = 2000;
 
+const API_URL =
+  "https://sos-emergency-platform-2.onrender.com";
+
 export const SOSContext = createContext();
 
 export const SOSProvider = ({ children }) => {
@@ -20,20 +23,17 @@ export const SOSProvider = ({ children }) => {
   const pressTimerRef = useRef(null);
   const isSendingRef = useRef(false);
 
-  // Send emergency SMS through Express + TextBee
   const triggerSOS = useCallback(async (contacts, location) => {
     if (isSendingRef.current) return;
 
     const primaryContact = contacts?.[0];
 
-    // Validate primary contact
     if (!primaryContact) {
       setSosError("No primary emergency contact selected.");
       setIsActive(false);
       return;
     }
 
-    // Validate phone number
     const phone = primaryContact.phone?.replace(/\s+/g, "");
 
     if (!phone) {
@@ -42,7 +42,14 @@ export const SOSProvider = ({ children }) => {
       return;
     }
 
-    // Validate location
+    if (!/^\+[1-9]\d{7,14}$/.test(phone)) {
+      setSosError(
+        "Invalid phone number. Use international format, e.g. +91XXXXXXXXXX."
+      );
+      setIsActive(false);
+      return;
+    }
+
     if (
       !Array.isArray(location) ||
       location.length !== 2 ||
@@ -73,21 +80,17 @@ ${mapLink}
 
 Please contact me immediately.`;
 
-      const response = await fetch(
-        "http://localhost:5000/api/send-sms",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            to: phone,
-            message,
-          }),
-        }
-      );
+      const response = await fetch(`${API_URL}/api/send-sms`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          to: phone,
+          message,
+        }),
+      });
 
-      // Safely parse backend response
       const result = await response.json().catch(() => ({}));
 
       if (!response.ok || !result.success) {
@@ -96,7 +99,6 @@ Please contact me immediately.`;
         );
       }
 
-      // TextBee accepted the SMS request
       setLastTriggered({
         success: true,
         contactsNotified: 1,
@@ -105,7 +107,6 @@ Please contact me immediately.`;
       });
 
       return result;
-
     } catch (error) {
       console.error("SOS failed:", error);
 
@@ -117,7 +118,6 @@ Please contact me immediately.`;
         success: false,
         error: error.message,
       };
-
     } finally {
       isSendingRef.current = false;
       setIsSending(false);
@@ -125,21 +125,21 @@ Please contact me immediately.`;
     }
   }, []);
 
-  // Start 2-second hold
-  const startHold = useCallback((contacts, location) => {
-    if (isSendingRef.current || pressTimerRef.current) return;
+  const startHold = useCallback(
+    (contacts, location) => {
+      if (isSendingRef.current || pressTimerRef.current) return;
 
-    setSosError(null);
-    setIsActive(true);
+      setSosError(null);
+      setIsActive(true);
 
-    pressTimerRef.current = setTimeout(() => {
-      pressTimerRef.current = null;
-      triggerSOS(contacts, location);
-    }, HOLD_DURATION);
+      pressTimerRef.current = setTimeout(() => {
+        pressTimerRef.current = null;
+        triggerSOS(contacts, location);
+      }, HOLD_DURATION);
+    },
+    [triggerSOS]
+  );
 
-  }, [triggerSOS]);
-
-  // Cancel if user releases before 2 seconds
   const cancelHold = useCallback(() => {
     if (pressTimerRef.current) {
       clearTimeout(pressTimerRef.current);
@@ -148,7 +148,6 @@ Please contact me immediately.`;
     }
   }, []);
 
-  // Reset SOS status
   const resetSOS = useCallback(() => {
     if (pressTimerRef.current) {
       clearTimeout(pressTimerRef.current);
@@ -179,14 +178,11 @@ Please contact me immediately.`;
   );
 };
 
-// Custom hook
 export function useSOS() {
   const context = useContext(SOSContext);
 
   if (!context) {
-    throw new Error(
-      "useSOS must be used within an SOSProvider"
-    );
+    throw new Error("useSOS must be used within an SOSProvider");
   }
 
   return context;
